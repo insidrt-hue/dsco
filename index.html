@@ -245,6 +245,18 @@
             <div id="callerStaffGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5"></div>
           </div>
         </div>
+
+        <!-- 고객 호출 기록 -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+          <div class="flex items-center justify-between gap-3 mb-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">호출 기록</h3>
+              <p class="text-xs text-slate-500 mt-0.5">호출 날짜, 파트너 도착시간, 응대시간이 기록됩니다.</p>
+            </div>
+            <span id="callerHistoryCount" class="text-xs font-semibold text-slate-500">0건</span>
+          </div>
+          <div id="callerHistoryList" class="space-y-2.5"></div>
+        </div>
       </section>
 
       <!-- 파트너 패널 -->
@@ -301,6 +313,18 @@
             </div>
           </div>
           <div id="staffManageList" class="space-y-2.5"></div>
+        </div>
+
+        <!-- 파트너 호출 기록 -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+          <div class="flex items-center justify-between gap-3 mb-3">
+            <div>
+              <h3 class="text-base font-bold text-slate-900">파트너 호출 기록</h3>
+              <p class="text-xs text-slate-500 mt-0.5">우리 회사로 들어온 호출 날짜, 도착시간, 응대시간 내역입니다.</p>
+            </div>
+            <span id="staffHistoryCount" class="text-xs font-semibold text-slate-500">0건</span>
+          </div>
+          <div id="staffHistoryList" class="space-y-2.5"></div>
         </div>
       </section>
     </div>
@@ -652,6 +676,69 @@
       } catch (e) {}
     }
 
+    function loadCalls() {
+      try {
+        const raw = localStorage.getItem('oncall_calls_v2');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed;
+        }
+      } catch (e) {}
+      return [];
+    }
+
+    function saveCalls() {
+      try {
+        localStorage.setItem('oncall_calls_v2', JSON.stringify(state.calls));
+      } catch (e) {}
+    }
+
+    function formatDateStr(ts) {
+      if (!ts) return '-';
+      const d = new Date(ts);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      return `${y}-${m}-${day} ${hh}:${mm}`;
+    }
+
+    function formatTimeStr(ts) {
+      if (!ts) return '미도착';
+      const d = new Date(ts);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const ss = String(d.getSeconds()).padStart(2, '0');
+      return `${hh}:${mm}:${ss}`;
+    }
+
+    function formatDurationStr(startTs, endTs) {
+      if (!startTs || !endTs || endTs < startTs) return '-';
+      const totalSec = Math.round((endTs - startTs) / 1000);
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      if (mins > 0) return `${mins}분 ${secs}초`;
+      return `${secs}초`;
+    }
+
+    function getHistoryStatusBadge(status) {
+      switch (status) {
+        case 'completed':
+          return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">응대 완료</span>`;
+        case 'caller_ended':
+          return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">종료 확인됨</span>`;
+        case 'rejected':
+          return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">거절됨</span>`;
+        case 'timeout':
+          return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-700 border border-amber-200">미응답 취소</span>`;
+        case 'cancelled':
+          return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-100 text-slate-600 border border-slate-200">호출 취소</span>`;
+        default:
+          return `<span class="px-2 py-0.5 rounded-md text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">진행 중</span>`;
+      }
+    }
+
     const state = {
       currentUser: null,
       authTab: 'login',
@@ -695,7 +782,7 @@
         { id: 's6', companyId: 'comp4', name: '강현우', age: 28, photo: AVATARS[2], status: 'available', customFields: { '담당 분야': '기술 지원' } },
         { id: 's5', companyId: 'comp3', name: '정우성', age: 32, photo: AVATARS[0], status: 'available', customFields: { '담당 분야': '긴급 출동' } }
       ],
-      calls: [],
+      calls: loadCalls(),
       dismissedCallIds: []
     };
 
@@ -1464,12 +1551,83 @@
       }).join('');
     }
 
+    function renderHistoryLists() {
+      // 1) 고객 호출 기록 (현재 로그인/설정된 고객 회사 기준)
+      const callerRecords = state.calls.filter(c => c.callerCompanyName === state.callerCompanyName);
+      document.getElementById('callerHistoryCount').textContent = `${callerRecords.length}건`;
+      const callerHistEl = document.getElementById('callerHistoryList');
+
+      if (callerRecords.length === 0) {
+        callerHistEl.innerHTML = `<div class="py-6 text-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-400">아직 호출 기록이 없습니다.</div>`;
+      } else {
+        callerHistEl.innerHTML = callerRecords.map(call => {
+          const staff = getStaffById(call.staffId);
+          const staffLabel = staff ? `[${getCompanyName(staff.companyId)}] ${staff.name} (${staff.age}세)` : (call.staffSnapshot || '파트너 구성원');
+          const dateStr = formatDateStr(call.createdAt);
+          const arrivedStr = formatTimeStr(call.arrivedAt);
+          const durationStr = formatDurationStr(call.arrivedAt, call.endedAt);
+          return `
+            <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-xs sm:text-sm font-bold text-slate-900">${escapeHtml(staffLabel)}</span>
+                ${getHistoryStatusBadge(call.status)}
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px] text-slate-600 pt-1">
+                <div><span class="text-slate-400">날짜:</span> <strong class="text-slate-800">${escapeHtml(dateStr)}</strong></div>
+                <div><span class="text-slate-400">도착시간:</span> <strong class="text-slate-800">${escapeHtml(arrivedStr)}</strong></div>
+                <div><span class="text-slate-400">응대시간:</span> <strong class="text-indigo-700">${escapeHtml(durationStr)}</strong></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      // 2) 파트너 호출 기록 (자기 회사 소속 구성원 기준)
+      const staffRecords = state.calls.filter(c => {
+        const st = getStaffById(c.staffId);
+        return (st && st.companyId === state.adminCompanyFilter) || c.companyId === state.adminCompanyFilter;
+      });
+      document.getElementById('staffHistoryCount').textContent = `${staffRecords.length}건`;
+      const staffHistEl = document.getElementById('staffHistoryList');
+
+      if (staffRecords.length === 0) {
+        staffHistEl.innerHTML = `<div class="py-6 text-center rounded-xl border border-dashed border-slate-200 text-xs text-slate-400">아직 호출 기록이 없습니다.</div>`;
+      } else {
+        staffHistEl.innerHTML = staffRecords.map(call => {
+          const staff = getStaffById(call.staffId);
+          const staffName = staff ? `${staff.name} (${staff.age}세)` : (call.staffSnapshot || '구성원');
+          const dateStr = formatDateStr(call.createdAt);
+          const arrivedStr = formatTimeStr(call.arrivedAt);
+          const durationStr = formatDurationStr(call.arrivedAt, call.endedAt);
+          return `
+            <div class="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs sm:text-sm font-bold text-slate-900">${escapeHtml(call.callerCompanyName)}</span>
+                  <span class="text-xs text-slate-400">→</span>
+                  <span class="text-xs sm:text-sm font-bold text-indigo-700">${escapeHtml(staffName)}</span>
+                </div>
+                ${getHistoryStatusBadge(call.status)}
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-[11px] text-slate-600 pt-1">
+                <div><span class="text-slate-400">날짜:</span> <strong class="text-slate-800">${escapeHtml(dateStr)}</strong></div>
+                <div><span class="text-slate-400">도착시간:</span> <strong class="text-slate-800">${escapeHtml(arrivedStr)}</strong></div>
+                <div><span class="text-slate-400">응대시간:</span> <strong class="text-emerald-700">${escapeHtml(durationStr)}</strong></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+    }
+
     function renderAll() {
+      saveCalls();
       applyBackgroundColor();
       renderAuthScreen();
       renderViewMode();
       renderCallerSection();
       renderStaffSection();
+      renderHistoryLists();
       renderSettingsModal();
       if (window.lucide) {
         window.lucide.createIcons();
@@ -1938,6 +2096,8 @@
       const newCall = {
         id: callId,
         staffId: staff.id,
+        companyId: staff.companyId,
+        staffSnapshot: `${staff.name} (${staff.age}세)`,
         callerCompanyName,
         callerPhone,
         address,
@@ -1947,7 +2107,10 @@
         totalTimeoutSec: state.timeoutSeconds,
         remainingSec: state.timeoutSeconds,
         status: 'pending',
-        rejectReason: ''
+        rejectReason: '',
+        createdAt: Date.now(),
+        arrivedAt: null,
+        endedAt: null
       };
 
       staff.status = 'pending';
@@ -2155,16 +2318,18 @@
         const call = state.calls.find(c => c.id === callId);
         if (call && call.status === 'moving') {
           call.status = 'arrived';
+          call.arrivedAt = Date.now();
           playNotificationSound('success');
-          showToast('도착 완료 확인', '고객이 파트너의 현장 도착을 확인했습니다.', 'emerald');
+          showToast('도착 완료 확인', `도착시간(${formatTimeStr(call.arrivedAt)})이 기록되었습니다.`, 'emerald');
           renderAll();
         }
       } else if (action === 'caller-confirm-end' && callId) {
         const call = state.calls.find(c => c.id === callId);
         if (call && call.status === 'arrived') {
           call.status = 'caller_ended';
+          call.endedAt = Date.now();
           playNotificationSound('success');
-          showToast('응대 종료 확인', '고객이 응대 종료를 확인했습니다. 파트너가 호출 가능 복귀를 선택할 수 있습니다.', 'indigo');
+          showToast('응대 종료 확인', `응대시간(${formatDurationStr(call.arrivedAt, call.endedAt)})이 기록되었습니다.`, 'indigo');
           renderAll();
         }
       } else if (action === 'update-call-eta' && callId) {

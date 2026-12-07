@@ -1,1 +1,8 @@
-
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "io.github.insidrt_hue.twa",
+        "sha256_cert_fingerprints": ["C4:64:E7:09:5A:11:2A:E6:76:8C:5B:BD:3D:A4:12:9C:86:1A:34:B0:FA:F6:7D:21:6C:74:DB:95:58:CF:35:E2"]
+      }
+    }]
